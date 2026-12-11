@@ -127,7 +127,7 @@ def send_telegram(message: str, token: str, chat_id: str) -> None:
         with urlopen(request, timeout=20) as response:
             result = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError):
-        raise RuntimeError("Telegram send failed due to a network or API error.") from exc
+        raise RuntimeError("Telegram send failed due to a network or API error.") from None
     if not result.get("ok"):
         raise RuntimeError("Telegram rejected the alert. Check the bot token and chat ID.")
 
@@ -169,6 +169,19 @@ async def wait_for_showtime_update(page: Any, previous_text: str) -> None:
         await page.wait_for_timeout(900)
 
 
+async def page_diagnostic(page: Any) -> str:
+    """Return a short, credential-free summary to make CI rendering failures debuggable."""
+    try:
+        title = await page.title()
+    except Exception:
+        title = "<unavailable>"
+    try:
+        body = " ".join((await page.locator("body").inner_text(timeout=3000)).split())
+    except Exception:
+        body = "<empty or unavailable>"
+    return f"URL={page.url!r}; title={title!r}; page text={body[:500]!r}"
+
+
 async def collect_showings(today: date) -> list[dict[str, str]]:
     all_showings: list[dict[str, str]] = []
     from playwright.async_api import async_playwright
@@ -179,10 +192,16 @@ async def collect_showings(today: date) -> list[dict[str, str]]:
         page = await context.new_page()
         try:
             await page.goto(MOVIE_URL, wait_until="domcontentloaded", timeout=30_000)
-            await page.locator("#main-content h1").wait_for(state="visible", timeout=20_000)
-            title = (await page.locator("#main-content h1").inner_text()).strip()
-            if title.casefold() != MOVIE_TITLE.casefold():
-                raise RuntimeError(f"Unexpected movie page title: {title!r}")
+            main_content = page.locator("#main-content")
+            try:
+                await main_content.wait_for(state="visible", timeout=20_000)
+            except Exception as exc:
+                details = await page_diagnostic(page)
+                raise RuntimeError(f"Star Cineplex main content did not render. {details}") from exc
+            page_text = await main_content.inner_text()
+            if MOVIE_TITLE.casefold() not in page_text.casefold():
+                details = await page_diagnostic(page)
+                raise RuntimeError(f"The target movie title was not found. {details}")
 
             showtime_section = page.locator("#showtimes")
             await page.locator("#showtimes [role='tab']").first.wait_for(
@@ -205,7 +224,6 @@ async def collect_showings(today: date) -> list[dict[str, str]]:
                     await wait_for_showtime_update(page, previous)
                 all_showings.extend(extract_current_showings(page, selected_date))
 
-            page_text = await page.locator("#main-content").inner_text()
             release_date = parse_release_date(page_text)
             if release_date:
                 # Also check a short window around the listed release in case bookings open
