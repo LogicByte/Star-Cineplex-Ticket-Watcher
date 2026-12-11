@@ -37,8 +37,8 @@ jobs:
       - name: Check Star Cineplex and alert
         run: python watcher.py
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.9079245496:AAFu1IuP2Kt8u7i1-PJ88R_0r17Ac2Z2rhU }}
-          TELEGRAM_CHAT_ID: ${{ secrets.1612359411}}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID}}
 
       - name: Save duplicate-alert state
         run: |
